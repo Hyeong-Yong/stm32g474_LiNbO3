@@ -1,0 +1,27 @@
+{
+    "configurations": [
+        {
+            "name": "STM32G474",
+            "configurationProvider": "ms-vscode.cmake-tools",
+            "intelliSenseMode": "${default}",
+            "includePath": [
+                "${default}",
+                "${workspaceFolder}/App/ap",
+                "${workspaceFolder}/App/common",
+                "${workspaceFolder}/App/common/include",
+                "${workspaceFolder}/App/hw",
+                "${workspaceFolder}/App/hw/include",
+                "${workspaceFolder}/App/hw/include/galvano",
+                "${workspaceFolder}/App/hw/src",
+                "${workspaceFolder}/App/hw/src/usb",
+                "${workspaceFolder}/App/hw/src/usb/usb_cdc",
+                "${workspaceFolder}/App/Middlewares/ST/STM32_USB_Device_Library/Core/Inc",
+                "${workspaceFolder}/Core/Inc",
+                "${workspaceFolder}/Drivers/STM32G4xx_HAL_Driver/Inc",
+                "${workspaceFolder}/Drivers/CMSIS/Device/ST/STM32G4xx/Include"
+            ],
+            "compileCommands": "${workspaceFolder}/build/Debug/compile_commands.json"
+        }
+    ],
+    "version": 4
+}
