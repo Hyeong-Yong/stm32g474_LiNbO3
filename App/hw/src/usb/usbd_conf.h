@@ -2,12 +2,12 @@
 /**
   ******************************************************************************
   * @file           : usbd_conf.h
-  * @version        : v1.0_Cube
+  * @version        : v3.0_Cube
   * @brief          : Header for usbd_conf.c file.
   ******************************************************************************
   * @attention
   *
-  * Copyright (c) 2025 STMicroelectronics.
+  * Copyright (c) 2026 STMicroelectronics.
   * All rights reserved.
   *
   * This software is licensed under terms that can be found in the LICENSE file
@@ -30,6 +30,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "stm32g4xx.h"
+#include "stm32g4xx_hal.h"
 #include "hw_def.h"
 
 /* USER CODE BEGIN INCLUDE */
@@ -51,6 +53,9 @@
   * @{
   */
 
+/* Private variables ---------------------------------------------------------*/
+/* USER CODE BEGIN PV */
+/* USER CODE END PV */
 /**
   * @}
   */
@@ -76,7 +81,6 @@
 /****************************************/
 /* #define for FS and HS identification */
 #define DEVICE_FS 		0
-#define DEVICE_HS 		1
 
 /**
   * @}
@@ -86,9 +90,10 @@
   * @brief Aliases.
   * @{
   */
-/* Memory management macros make sure to use static memory allocation */
-/** Alias for memory allocation. */
 
+/* Memory management macros */
+
+/** Alias for memory allocation. */
 #define USBD_malloc         (void *)USBD_static_malloc
 
 /** Alias for memory release. */
@@ -110,34 +115,63 @@
                             printf("\n");
 #else
 #define USBD_UsrLog(...)
-#endif /* (USBD_DEBUG_LEVEL > 0U) */
+#endif
 
 #if (USBD_DEBUG_LEVEL > 1)
 
-#define USBD_ErrLog(...)    printf("ERROR: ");\
+#define USBD_ErrLog(...)    printf("ERROR: ") ;\
                             printf(__VA_ARGS__);\
                             printf("\n");
 #else
 #define USBD_ErrLog(...)
-#endif /* (USBD_DEBUG_LEVEL > 1U) */
+#endif
 
 #if (USBD_DEBUG_LEVEL > 2)
-#define USBD_DbgLog(...)    printf("DEBUG : ");\
+#define USBD_DbgLog(...)    printf("DEBUG : ") ;\
                             printf(__VA_ARGS__);\
                             printf("\n");
 #else
 #define USBD_DbgLog(...)
-#endif /* (USBD_DEBUG_LEVEL > 2U) */
+#endif
+
+/**
+  * @}
+  */
+
+/** @defgroup USBD_CONF_Exported_Types USBD_CONF_Exported_Types
+  * @brief Types.
+  * @{
+  */
+
+/**
+  * @}
+  */
+
+/** @defgroup USBD_CONF_Exported_FunctionsPrototype USBD_CONF_Exported_FunctionsPrototype
+  * @brief Declaration of public functions for Usb device.
+  * @{
+  */
 
 /* Exported functions -------------------------------------------------------*/
 void *USBD_static_malloc(uint32_t size);
 void USBD_static_free(void *p);
-
-
 bool USBD_is_connected(void);
+
+/**
+  * @}
+  */
+
+/**
+  * @}
+  */
+
+/**
+  * @}
+  */
 
 #ifdef __cplusplus
 }
 #endif
 
 #endif /* __USBD_CONF__H__ */
+

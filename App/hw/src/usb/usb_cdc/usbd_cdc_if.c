@@ -1,3 +1,24 @@
+/* USER CODE BEGIN Header */
+/**
+  ******************************************************************************
+  * @file           : usbd_cdc_if.c
+  * @version        : v3.0_Cube
+  * @brief          : Usb device for Virtual Com Port.
+  ******************************************************************************
+  * @attention
+  *
+  * Copyright (c) 2026 STMicroelectronics.
+  * All rights reserved.
+  *
+  * This software is licensed under terms that can be found in the LICENSE file
+  * in the root directory of this software component.
+  * If no LICENSE file comes with this software, it is provided AS-IS.
+  *
+  ******************************************************************************
+  */
+/* USER CODE END Header */
+
+/* Includes ------------------------------------------------------------------*/
 #include "usbd_cdc_if.h"
 #include "qbuffer.h"
 #include "usb.h"
@@ -17,7 +38,19 @@ USBD_CDC_LineCodingTypeDef LineCoding =
 
 
 uint8_t CDC_Reset_Status = 0;
+
+
+
+/** @defgroup USBD_CDC_IF_Private_Variables USBD_CDC_IF_Private_Variables
+  * @brief Private variables.
+  * @{
+  */
+/* Create buffer for reception and transmission           */
+/* It's up to user to redefine and/or remove those define */
+/** Received data over USB are stored in this buffer      */
 uint8_t UserRxBufferFS[APP_RX_DATA_SIZE];
+
+/** Data to send over USB CDC are stored in this buffer   */
 uint8_t UserTxBufferFS[APP_TX_DATA_SIZE];
 
 
@@ -32,8 +65,20 @@ static bool is_opened = false;
 static bool is_rx_full = false;
 static uint8_t cdc_type = 0;
 
-extern USBD_HandleTypeDef USBD_Device;
+extern USBD_HandleTypeDef hUsbDeviceFS;
 
+/* USER CODE BEGIN EXPORTED_VARIABLES */
+
+/* USER CODE END EXPORTED_VARIABLES */
+
+/**
+  * @}
+  */
+
+/** @defgroup USBD_CDC_IF_Private_FunctionPrototypes USBD_CDC_IF_Private_FunctionPrototypes
+  * @brief Private functions declaration.
+  * @{
+  */
 
 static int8_t CDC_Init_FS(void);
 static int8_t CDC_DeInit_FS(void);
@@ -41,10 +86,15 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length);
 static int8_t CDC_Receive_FS(uint8_t* pbuf, uint32_t *Len);
 static int8_t CDC_TransmitCplt_FS(uint8_t *pbuf, uint32_t *Len, uint8_t epnum);
 
+/* USER CODE BEGIN PRIVATE_FUNCTIONS_DECLARATION */
 
+/* USER CODE END PRIVATE_FUNCTIONS_DECLARATION */
 
+/**
+  * @}
+  */
 
-USBD_CDC_ItfTypeDef USBD_CDC_fops =
+USBD_CDC_ItfTypeDef USBD_Interface_fops_FS =
 {
   CDC_Init_FS,
   CDC_DeInit_FS,
@@ -52,8 +102,6 @@ USBD_CDC_ItfTypeDef USBD_CDC_fops =
   CDC_Receive_FS,
   CDC_TransmitCplt_FS
 };
-
-
 
 
 bool cdcIfInit(void)
@@ -137,7 +185,7 @@ bool cdcIfIsConnected(void)
 {
   bool ret = true;
 
-  if (USBD_Device.pClassData == NULL)
+  if (hUsbDeviceFS.pClassData == NULL)
   {
     ret = false;
   }
@@ -145,11 +193,11 @@ bool cdcIfIsConnected(void)
   {
     ret = false;
   }
-  if (USBD_Device.dev_state != USBD_STATE_CONFIGURED)
+  if (hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED)
   {
     ret = false;
   }
-  if (USBD_Device.dev_config == 0)
+  if (hUsbDeviceFS.dev_config == 0)
   {
     ret = false;
   }
@@ -178,8 +226,8 @@ uint8_t CDC_SoF_ISR(struct _USBD_HandleTypeDef *pdev)
 
     if (buf_len >= CDC_DATA_FS_MAX_PACKET_SIZE)
     {
-      USBD_CDC_SetRxBuffer(&USBD_Device, &UserRxBufferFS[0]);
-      USBD_CDC_ReceivePacket(&USBD_Device);
+      USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &UserRxBufferFS[0]);
+      USBD_CDC_ReceivePacket(&hUsbDeviceFS);
       is_rx_full = false;
     }
   }
@@ -200,20 +248,18 @@ uint8_t CDC_SoF_ISR(struct _USBD_HandleTypeDef *pdev)
 
   if (tx_len > 0)
   {
-    USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)USBD_Device.pClassData;
+    USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)hUsbDeviceFS.pClassData;
     if (hcdc->TxState == 0)
     {
       qbufferRead(&q_tx, UserTxBufferFS, tx_len);
 
-      USBD_CDC_SetTxBuffer(&USBD_Device, UserTxBufferFS, tx_len);
-      USBD_CDC_TransmitPacket(&USBD_Device);
+      USBD_CDC_SetTxBuffer(&hUsbDeviceFS, UserTxBufferFS, tx_len);
+      USBD_CDC_TransmitPacket(&hUsbDeviceFS);
     }
   }
 
   return 0;
 }
-
-
 
 
 /* Private functions ---------------------------------------------------------*/
@@ -223,13 +269,13 @@ uint8_t CDC_SoF_ISR(struct _USBD_HandleTypeDef *pdev)
   */
 static int8_t CDC_Init_FS(void)
 {
+  /* USER CODE BEGIN 3 */
   /* Set Application Buffers */
-  USBD_CDC_SetTxBuffer(&USBD_Device, UserTxBufferFS, 0);
-  USBD_CDC_SetRxBuffer(&USBD_Device, UserRxBufferFS);
-
+  USBD_CDC_SetTxBuffer(&hUsbDeviceFS, UserTxBufferFS, 0);
+  USBD_CDC_SetRxBuffer(&hUsbDeviceFS, UserRxBufferFS);
   is_opened = false;
-
   return (USBD_OK);
+  /* USER CODE END 3 */
 }
 
 /**
@@ -238,10 +284,10 @@ static int8_t CDC_Init_FS(void)
   */
 static int8_t CDC_DeInit_FS(void)
 {
-
+  /* USER CODE BEGIN 4 */
   is_opened = false;
-
   return (USBD_OK);
+  /* USER CODE END 4 */
 }
 
 /**
@@ -256,8 +302,6 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
   (void)length;
   USBD_SetupReqTypedef *req = (USBD_SetupReqTypedef *)pbuf;
   uint32_t bitrate;
-
-
   switch(cmd)
   {
     case CDC_SEND_ENCAPSULATED_COMMAND:
@@ -298,6 +342,7 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
   /* 6      | bDataBits  |   1   | Number Data bits (5, 6, 7, 8 or 16).          */
   /*******************************************************************************/
     case CDC_SET_LINE_CODING:
+
       bitrate   = (uint32_t)(pbuf[0]);
       bitrate  |= (uint32_t)(pbuf[1]<<8);
       bitrate  |= (uint32_t)(pbuf[2]<<16);
@@ -336,7 +381,6 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
         is_opened = true;
       else
         is_opened = false;
-        
     break;
 
     case CDC_SEND_BREAK:
@@ -348,6 +392,7 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
   }
 
   return (USBD_OK);
+  /* USER CODE END 5 */
 }
 
 /**
@@ -367,6 +412,7 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
   */
 static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
+  /* USER CODE BEGIN 6 */
   uint32_t i;
 
 
@@ -396,15 +442,15 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 
   if (buf_len >= CDC_DATA_FS_MAX_PACKET_SIZE)
   {
-    USBD_CDC_SetRxBuffer(&USBD_Device, &Buf[0]);
-    USBD_CDC_ReceivePacket(&USBD_Device);
-  }
+  USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
+  USBD_CDC_ReceivePacket(&hUsbDeviceFS);
+    }
   else
   {
     is_rx_full = true;
   }
-
   return (USBD_OK);
+  /* USER CODE END 6 */
 }
 
 /**
@@ -421,14 +467,15 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len)
 {
   uint8_t result = USBD_OK;
-
-  USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)USBD_Device.pClassData;
-  if (hcdc->TxState != 0){
+  /* USER CODE BEGIN 7 */
+  USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)hUsbDeviceFS.pClassData;
+  if (hcdc == NULL || hcdc->TxState != 0U)
+  {
     return USBD_BUSY;
   }
-  USBD_CDC_SetTxBuffer(&USBD_Device, Buf, Len);
-  result = USBD_CDC_TransmitPacket(&USBD_Device);
-
+  USBD_CDC_SetTxBuffer(&hUsbDeviceFS, Buf, Len);
+  result = USBD_CDC_TransmitPacket(&hUsbDeviceFS);
+  /* USER CODE END 7 */
   return result;
 }
 
@@ -466,5 +513,3 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
 /**
   * @}
   */
-
-/************************ (C) COPYRIGHT STMicroelectronics *****END OF FILE****/

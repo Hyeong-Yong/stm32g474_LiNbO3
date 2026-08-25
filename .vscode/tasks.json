@@ -5,7 +5,6 @@
             "type": "cmake",
             "label": "CMake: clean rebuild",
             "command": "cleanRebuild",
-            "targets": ["all"],
             "preset": "Debug",
             "group": "build",
             "problemMatcher": []
