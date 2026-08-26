@@ -135,6 +135,32 @@ uint32_t uartWrite(uint8_t channel, const uint8_t *data, uint32_t length)
       return 0U;
   }
 }
+uint32_t uartPrintf(uint8_t ch, const char *fmt, ...)
+{
+  char buf[256];
+  va_list args;
+  int len;
+  uint32_t ret;
+
+  va_start(args, fmt);
+  len = vsnprintf(buf, sizeof(buf), fmt, args);
+
+  va_end(args);
+
+  if (len <= 0)
+  {
+    return 0;
+  }
+  if ((size_t)len >= sizeof(buf))
+  {
+    len = sizeof(buf) - 1;
+  }
+
+  ret = uartWrite(ch, (uint8_t *)buf, (uint32_t)len);
+
+
+  return ret;
+}
 
 uint32_t uartGetBaud(uint8_t channel)
 {

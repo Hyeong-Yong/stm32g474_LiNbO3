@@ -1,31 +1,66 @@
-#ifndef APP_COMMON_CLI_H_
-#define APP_COMMON_CLI_H_
+#ifndef CLI_H_
+#define CLI_H_
+
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #include "hw_def.h"
 
+// #pragma GCC diagnostic ignored "-Wexpansion-to-defined"
+
+#define CLI_USE(module)       ((_USE_CLI_ ## module) && defined(_USE_HW_CLI))
+
+
 #ifdef _USE_HW_CLI
+
+#define CLI_CMD_LIST_MAX      HW_CLI_CMD_LIST_MAX
+#define CLI_CMD_NAME_MAX      HW_CLI_CMD_NAME_MAX
+
+#define CLI_LINE_HIS_MAX      HW_CLI_LINE_HIS_MAX
+#define CLI_LINE_BUF_MAX      HW_CLI_LINE_BUF_MAX
+
+
+
 
 typedef struct
 {
-  uint16_t argc;
-  char **argv;
-  int32_t (*getData)(uint8_t index);
-  float (*getFloat)(uint8_t index);
-  char *(*getStr)(uint8_t index);
-  bool (*isStr)(uint8_t index, const char *text);
+  uint16_t   argc;
+  char     **argv;
+
+  int32_t  (*getData)(uint8_t index);
+  float    (*getFloat)(uint8_t index);
+  char    *(*getStr)(uint8_t index);
+  bool     (*isStr)(uint8_t index, const char *p_str);
 } cli_args_t;
 
+
 bool cliInit(void);
-bool cliOpen(uint8_t channel, uint32_t baud);
-bool cliMain(void);
-bool cliAdd(const char *command, void (*handler)(cli_args_t *args));
+bool cliOpen(uint8_t ch, uint32_t baud);
+bool cliIsBusy(void);
+bool cliOpenLog(uint8_t ch, uint32_t baud);
 void cliLogo(void);
-void cliPrintf(const char *format, ...);
+bool cliMain(void);
+void cliPrintf(const char *fmt, ...);
+bool cliAdd(const char *cmd_str, void (*p_func)(cli_args_t *));
 bool cliKeepLoop(void);
+void cliPutch(uint8_t data);
+uint8_t  cliGetPort(void);
 uint32_t cliAvailable(void);
-uint8_t cliRead(void);
-uint32_t cliWrite(const uint8_t *data, uint32_t length);
-uint8_t cliGetPort(void);
+uint8_t  cliRead(void);
+uint32_t cliWrite(uint8_t *p_data, uint32_t length);
+bool cliRunStr(const char *fmt, ...);
+void cliShowCursor(bool visibility);
+void cliMoveUp(uint8_t y);
+void cliMoveDown(uint8_t y);
 
 #endif
+
+#ifdef __cplusplus
+}
+#endif
+
+
+
 #endif

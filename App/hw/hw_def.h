@@ -9,6 +9,8 @@
 #define ADC_BUF_SIZE           100U
 #define ADC_SAMPLE_RATE_HZ     50000U
 
+#
+
 #define _USE_HW_USB
 #define HW_USB_MAX_CH         1U
 #define HW_USB_CDC            1U
@@ -20,9 +22,10 @@
 #define HW_UART_MAX_CH         2U
 
 #define _USE_HW_CLI
-#define HW_CLI_CMD_LIST_MAX    16U
-#define HW_CLI_ARG_MAX         8U
-#define HW_CLI_LINE_BUF_MAX    96U
+#define      HW_CLI_CMD_LIST_MAX    24
+#define      HW_CLI_CMD_NAME_MAX    16
+#define      HW_CLI_LINE_HIS_MAX    4
+#define      HW_CLI_LINE_BUF_MAX    64
 
 #define _USE_HW_GPIO
 #define HW_GPIO_MAX_CH         3U

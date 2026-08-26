@@ -2,7 +2,7 @@
 
 void apInit(void)
 {
-  (void)cliOpen(_DEF_UART1, 115200U);
+  (void)cliOpen(_DEF_UART2, 115200U);
   cliLogo();
 }
 
