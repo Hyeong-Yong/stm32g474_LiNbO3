@@ -4,6 +4,7 @@
 #include "hw_def.h"
 
 bool adcInit(void);
+bool adcRestartCapture(void);
 bool adcIsInit(void);
 const volatile uint16_t *adcGetBuffer(void);
 uint32_t adcGetBufferLength(void);

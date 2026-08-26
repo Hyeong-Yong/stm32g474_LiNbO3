@@ -24,6 +24,17 @@ internal static class DeviceProtocol
         return payload;
     }
 
+    public static byte[] CreateSweepCapturePayload(byte channel, uint frequencyMillihz,
+                                                   int amplitudeMillivolts, ushort cycles)
+    {
+        byte[] payload = new byte[11];
+        payload[0] = channel;
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(1, 4), frequencyMillihz);
+        BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(5, 4), amplitudeMillivolts);
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(9, 2), cycles);
+        return payload;
+    }
+
     public static bool TryDecodeAdc(Packet packet, out AdcDataBlock? block)
     {
         block = null;
@@ -85,6 +96,21 @@ internal static class DeviceProtocol
             BinaryPrimitives.ReadUInt32LittleEndian(packet.Data.AsSpan(4, 4)),
             BinaryPrimitives.ReadInt32LittleEndian(packet.Data.AsSpan(8, 4)),
             BinaryPrimitives.ReadInt32LittleEndian(packet.Data.AsSpan(12, 4)));
+        return true;
+    }
+
+    public static bool TryDecodeSweepStatus(Packet packet, out SweepCaptureStatus? status)
+    {
+        status = null;
+        if (packet.Instruction != Instructions.SweepStatus || packet.Data.Length != 24)
+            return false;
+        status = new SweepCaptureStatus(
+            packet.Data[0], (SweepCaptureState)packet.Data[1], packet.Data[2], packet.Data[3],
+            BinaryPrimitives.ReadUInt32LittleEndian(packet.Data.AsSpan(4, 4)),
+            BinaryPrimitives.ReadInt32LittleEndian(packet.Data.AsSpan(8, 4)),
+            BinaryPrimitives.ReadUInt32LittleEndian(packet.Data.AsSpan(12, 4)),
+            BinaryPrimitives.ReadUInt32LittleEndian(packet.Data.AsSpan(16, 4)),
+            BinaryPrimitives.ReadUInt32LittleEndian(packet.Data.AsSpan(20, 4)));
         return true;
     }
 }

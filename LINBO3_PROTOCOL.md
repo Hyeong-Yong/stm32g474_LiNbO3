@@ -7,6 +7,7 @@
 - The CDC baud value does not determine USB bulk throughput, but both sides use
   115200 as the connection setting.
 - All multi-byte integers are little-endian.
+- Protocol version 2 adds synchronized amplitude sweep capture commands.
 
 ## Packet format
 
@@ -33,10 +34,13 @@ final XOR. It covers STX, Length, Instruction, and Payload.
 | `0x11` | PC to MCU | Read DAC8562 state |
 | `0x12` | PC to MCU | Start DAC sine waveform |
 | `0x13` | PC to MCU | Stop DAC sine waveform |
+| `0x14` | PC to MCU | Start synchronized sine/ADC sweep-stage capture |
+| `0x15` | PC to MCU | Stop sweep-stage capture |
 | `0x20` | PC to MCU | Read device information |
 | `0x81` | MCU to PC | ADC data block |
 | `0x90` | MCU to PC | DAC8562 status |
 | `0x91` | MCU to PC | DAC waveform status |
+| `0x92` | MCU to PC | Sweep-stage capture status |
 | `0xA0` | MCU to PC | Device information |
 | `0xF0` | MCU to PC | Command acknowledgement |
 | `0xFF` | MCU to PC | Command error |
@@ -89,6 +93,39 @@ The `0x91` response contains status, running state, channel, point count,
 frequency, amplitude, and offset. Stopping a waveform leaves the selected
 channel at its configured offset. A manual DAC command stops waveform output.
 
+## Sweep-stage capture start payload (`0x14`)
+
+| Offset | Size | Type | Field |
+|---:|---:|---|---|
+| 0 | 1 | `uint8` | DAC channel: 0=A, 1=B |
+| 1 | 4 | `uint32` | Frequency in millihertz |
+| 5 | 4 | `int32` | Peak amplitude in millivolts, 0 to 10000 |
+| 9 | 2 | `uint16` | Number of cycles, 1 to 100 |
+
+The offset is fixed at 0 V. The firmware starts the DAC waveform, restarts the
+TIM6-triggered ADC DMA boundary, and returns state `capturing`. ADC packets then
+contain exactly `ceil(sample_rate * cycles / frequency)` samples. The last ADC
+packet may therefore contain fewer than 100 samples. The waveform stops at 0 V
+before the firmware returns state `complete`.
+
+DMA remains in circular mode. The sweep state machine provides logical one-shot
+capture by counting transmitted samples, so the MCU does not need enough RAM to
+hold an entire low-frequency capture.
+
+## Sweep status payload (`0x92`)
+
+| Offset | Size | Type | Field |
+|---:|---:|---|---|
+| 0 | 1 | `uint8` | Status: 0=success |
+| 1 | 1 | `uint8` | State: 0=idle, 1=capturing, 2=complete, 3=cancelled, 4=error |
+| 2 | 1 | `uint8` | DAC channel |
+| 3 | 1 | `uint8` | Requested cycles |
+| 4 | 4 | `uint32` | Frequency in millihertz |
+| 8 | 4 | `int32` | Applied peak amplitude in millivolts |
+| 12 | 4 | `uint32` | Target sample count |
+| 16 | 4 | `uint32` | Captured sample count |
+| 20 | 4 | `uint32` | Dropped ADC block count |
+
 ## Error codes
 
 The ACK and ERROR payloads contain the request instruction followed by a status
@@ -101,3 +138,5 @@ code.
 | 2 | Invalid DAC channel/value or SPI failure |
 | 3 | Unsupported instruction |
 | 4 | Invalid waveform channel, frequency, amplitude, or offset |
+| 5 | ADC block lost during a synchronized sweep capture |
+| 6 | USB transmission failed during a synchronized sweep capture |

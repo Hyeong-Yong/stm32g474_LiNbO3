@@ -10,6 +10,11 @@ public partial class MainForm : Form
     private readonly object _sampleLock = new();
     private readonly Queue<double> _plotSamples = new();
     private readonly System.Windows.Forms.Timer _plotTimer = new() { Interval = 100 };
+    private double[] _displayedSamples = [];
+    private uint _displayedSampleRate;
+    private bool _chartSaveInProgress;
+    private AmplitudeSweepForm? _sweepForm;
+    private bool _sweepBusy;
 
     private SerialConnection? _serial;
     private DeviceInfo? _deviceInfo;
@@ -36,6 +41,7 @@ public partial class MainForm : Form
     private readonly Button _acquireButton = new() { Text = "Acquire Once", AutoSize = true, Enabled = false };
     private readonly Button _startButton = new() { Text = "Start Stream", AutoSize = true, Enabled = false };
     private readonly Button _stopButton = new() { Text = "Stop Stream", AutoSize = true, Enabled = false };
+    private readonly Button _saveChartButton = new() { Text = "Save CSV", AutoSize = true, Enabled = false };
     private readonly Button _recordButton = new() { Text = "Start CSV", AutoSize = true, Enabled = false };
     private readonly Button _recordStopButton = new() { Text = "Stop CSV", AutoSize = true, Enabled = false };
 
@@ -61,6 +67,7 @@ public partial class MainForm : Form
     private readonly NumericUpDown _waveOffset = CreateVoltageInput(-10, 10);
     private readonly Button _waveStartButton = new() { Text = "Start Sine", AutoSize = true, Enabled = false };
     private readonly Button _waveStopButton = new() { Text = "Stop Sine", AutoSize = true, Enabled = false };
+    private readonly Button _sweepWindowButton = new() { Text = "Amplitude Sweep", AutoSize = true, Enabled = false };
     private readonly Label _waveStatus = new() { Text = "Stopped", AutoSize = true, Padding = new Padding(10, 7, 0, 0) };
 
     private readonly FormsPlot _plot = new() { Dock = DockStyle.Fill };
@@ -76,6 +83,16 @@ public partial class MainForm : Form
     private readonly ToolStripStatusLabel _connectionStatus = new("Disconnected");
     private readonly ToolStripStatusLabel _dataStatus = new("No data");
     private readonly ToolStripStatusLabel _recordStatus = new("CSV idle");
+
+    internal event Action<AdcDataBlock>? SweepAdcBlockReceived;
+    internal event Action<SweepCaptureStatus>? SweepStatusReceived;
+    internal event Action<bool>? DeviceReadyChanged;
+
+    internal bool IsDeviceReady => _serial?.IsOpen == true && _deviceInfo is not null;
+    internal bool IsSweepReady => IsDeviceReady && _deviceInfo!.ProtocolVersion >= 2;
+    internal uint DeviceSampleRate => _deviceInfo?.SampleRate ?? _sampleRate;
+    internal ushort DeviceMaximumWaveformFrequencyHz =>
+        _deviceInfo is { WaveformMaximumFrequencyHz: > 0 } info ? info.WaveformMaximumFrequencyHz : (ushort)1000;
 
     public MainForm()
     {
@@ -123,7 +140,9 @@ public partial class MainForm : Form
             _portCombo, _editButton, _saveButton, _connectButton, _disconnectButton]);
 
         var acquisition = CreateFlowGroup("ADC Acquisition");
-        acquisition.Controls.AddRange([_acquireButton, _startButton, _stopButton, _recordButton, _recordStopButton]);
+        acquisition.Controls.AddRange([
+            _acquireButton, _startButton, _stopButton, _saveChartButton,
+            _recordButton, _recordStopButton, _sweepWindowButton]);
 
         var dac = CreateFlowGroup("DAC8562 DC Output");
         dac.Controls.AddRange([
@@ -177,6 +196,7 @@ public partial class MainForm : Form
         _acquireButton.Click += (_, _) => SendCommand(Instructions.AdcAcquire);
         _startButton.Click += (_, _) => StartStreaming();
         _stopButton.Click += (_, _) => SendCommand(Instructions.StreamStop);
+        _saveChartButton.Click += async (_, _) => await SaveChartCsvAsync();
         _recordButton.Click += (_, _) => StartRecording();
         _recordStopButton.Click += async (_, _) => await StopRecordingSafeAsync();
         _setAButton.Click += (_, _) => SetDac(0, _dacA.Value);
@@ -185,6 +205,7 @@ public partial class MainForm : Form
         _zeroButton.Click += (_, _) => SetDac(2, 0M);
         _waveStartButton.Click += (_, _) => StartWaveform();
         _waveStopButton.Click += (_, _) => SendCommand(Instructions.WaveformStop);
+        _sweepWindowButton.Click += (_, _) => ToggleSweepForm();
     }
 
     private static FlowLayoutPanel CreateFlowGroup(string title)
@@ -306,6 +327,7 @@ public partial class MainForm : Form
             SetConnectionUi(false);
             _connectionStatus.Text = "Disconnected";
             _waveStatus.Text = "Stopped";
+            DeviceReadyChanged?.Invoke(false);
         }
     }
 
@@ -316,7 +338,7 @@ public partial class MainForm : Form
         _saveButton.Enabled = false;
         _connectButton.Enabled = !connected && _portCombo.SelectedItem is not null;
         _disconnectButton.Enabled = connected;
-        bool enabled = connected && deviceReady;
+        bool enabled = connected && deviceReady && !_sweepBusy;
         _acquireButton.Enabled = enabled;
         _startButton.Enabled = enabled;
         _stopButton.Enabled = enabled;
@@ -333,17 +355,67 @@ public partial class MainForm : Form
         _waveOffset.Enabled = enabled;
         _waveStartButton.Enabled = enabled;
         _waveStopButton.Enabled = enabled;
+        _sweepWindowButton.Enabled = (enabled && IsSweepReady) || _sweepForm is { IsDisposed: false };
     }
 
-    private void SendCommand(byte instruction, ReadOnlySpan<byte> payload = default)
+    private bool SendCommand(byte instruction, ReadOnlySpan<byte> payload = default)
     {
         try
         {
-            _serial?.Send(instruction, payload);
+            if (_serial?.IsOpen != true)
+                return false;
+            _serial.Send(instruction, payload);
+            return true;
         }
         catch (Exception ex)
         {
             AppendLog($"SEND FAILED {Instructions.NameOf(instruction)}: {ex.Message}");
+            return false;
+        }
+    }
+
+    internal bool StartSweepCapture(byte channel, uint frequencyMillihz,
+                                    int amplitudeMillivolts, ushort cycles) =>
+        IsSweepReady && SendCommand(Instructions.SweepCaptureStart,
+            DeviceProtocol.CreateSweepCapturePayload(channel, frequencyMillihz, amplitudeMillivolts, cycles));
+
+    internal bool StopSweepCapture() => SendCommand(Instructions.SweepCaptureStop);
+
+    internal void AppendSweepLog(string message) => AppendLog(message);
+
+    internal void SetSweepBusy(bool busy)
+    {
+        if (IsDisposed)
+            return;
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(() => SetSweepBusy(busy)); }
+            catch (InvalidOperationException) { }
+            return;
+        }
+        _sweepBusy = busy;
+        SetConnectionUi(_serial?.IsOpen == true, _deviceInfo is not null);
+    }
+
+    private void ToggleSweepForm()
+    {
+        if (_sweepForm is null || _sweepForm.IsDisposed)
+        {
+            var form = new AmplitudeSweepForm(this);
+            _sweepForm = form;
+            _sweepWindowButton.Text = "Close Sweep";
+            form.FormClosed += (_, _) =>
+            {
+                if (ReferenceEquals(_sweepForm, form))
+                    _sweepForm = null;
+                _sweepWindowButton.Text = "Amplitude Sweep";
+                _sweepWindowButton.Enabled = IsSweepReady;
+            };
+            form.Show(this);
+        }
+        else
+        {
+            _sweepForm.Close();
         }
     }
 
@@ -400,10 +472,13 @@ public partial class MainForm : Form
                     _waveFrequency.Maximum = info.WaveformMaximumFrequencyHz;
                 SetConnectionUi(true, true);
                 _connectionStatus.Text = $"{info.Name} | FW {info.FirmwareVersion} | {info.SampleRate:N0} SPS";
+                DeviceReadyChanged?.Invoke(IsSweepReady);
             });
-            AppendLog($"RX DEVICE_INFO: {info.Name}, FW {info.FirmwareVersion}, " +
+            AppendLog($"RX DEVICE_INFO: {info.Name}, FW {info.FirmwareVersion}, protocol {info.ProtocolVersion}, " +
                       $"ADC {info.SampleRate} SPS, DAC {info.DacMinimumMillivolts / 1000.0:F1}.." +
                       $"{info.DacMaximumMillivolts / 1000.0:F1} V, sine max {info.WaveformMaximumFrequencyHz} Hz");
+            if (info.ProtocolVersion < 2)
+                AppendLog("Amplitude sweep is disabled because firmware protocol version 2 or later is required.");
             return;
         }
         if (DeviceProtocol.TryDecodeDacStatus(packet, out DacStatus? dac) && dac is not null)
@@ -430,6 +505,14 @@ public partial class MainForm : Form
                 ? $"RX WAVEFORM_STATUS: {(wave.Running ? "RUN" : "STOP")}, channel {(char)('A' + wave.Channel)}, " +
                   $"f={wave.FrequencyMillihz / 1000.0:F3} Hz, amplitude={wave.AmplitudeMillivolts} mV, offset={wave.OffsetMillivolts} mV"
                 : $"RX WAVEFORM_STATUS ERROR: code {wave.Status}");
+            return;
+        }
+        if (DeviceProtocol.TryDecodeSweepStatus(packet, out SweepCaptureStatus? sweep) && sweep is not null)
+        {
+            AppendLog($"RX SWEEP_STATUS: state={sweep.State}, status={sweep.Status}, " +
+                      $"amplitude={sweep.AppliedAmplitudeMillivolts} mV, " +
+                      $"samples={sweep.CapturedSamples}/{sweep.TargetSamples}, drops={sweep.DroppedBlocks}");
+            SweepStatusReceived?.Invoke(sweep);
             return;
         }
         if (packet.Instruction == Instructions.Ack && packet.Data.Length >= 2)
@@ -465,20 +548,29 @@ public partial class MainForm : Form
                 _plotSamples.Dequeue();
         }
         _recorder.TryWrite(block);
+        SweepAdcBlockReceived?.Invoke(block);
     }
 
     private void RefreshPlotAndStatus()
     {
         double[] samples;
+        uint sampleRate;
         lock (_sampleLock)
-            samples = _plotSamples.ToArray();
-        if (samples.Length > 1)
         {
-            _plot.Plot.Clear();
-            _plot.Plot.Add.Signal(samples, 1.0 / _sampleRate);
-            _plot.Plot.Axes.AutoScale();
-            _plot.Refresh();
+            samples = _plotSamples.ToArray();
+            sampleRate = _sampleRate;
         }
+
+        _displayedSamples = samples;
+        _displayedSampleRate = sampleRate;
+        _plot.Plot.Clear();
+        if (samples.Length > 0 && sampleRate > 0)
+        {
+            _plot.Plot.Add.Signal(samples, 1.0 / sampleRate);
+            _plot.Plot.Axes.AutoScale();
+        }
+        _plot.Refresh();
+        _saveChartButton.Enabled = !_chartSaveInProgress && samples.Length > 0;
         _dataStatus.Text = $"ADC {_latestVoltage:F4} V | {_sampleRate:N0} SPS | Packets {_parser.ValidPacketCount:N0} | " +
                            $"Host drop {_hostDroppedBlocks:N0} | Device drop {_deviceDroppedBlocks:N0} | CRC {_parser.CrcErrorCount:N0}";
         if (_recorder.IsRecording)
@@ -492,6 +584,51 @@ public partial class MainForm : Form
         {
             AppendLog($"PACKET FORMAT ERROR count changed: {_lastFormatErrors} -> {_parser.FormatErrorCount}");
             _lastFormatErrors = _parser.FormatErrorCount;
+        }
+    }
+
+    private async Task SaveChartCsvAsync()
+    {
+        double[] samples = (double[])_displayedSamples.Clone();
+        uint sampleRate = _displayedSampleRate;
+
+        if (samples.Length == 0 || sampleRate == 0)
+        {
+            MessageBox.Show("There is no chart data to save.", "Save CSV",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Save Current Chart Data",
+            Filter = "CSV files (*.csv)|*.csv",
+            DefaultExt = "csv",
+            AddExtension = true,
+            FileName = $"LiNbO3_Chart_{DateTime.Now:yyyyMMdd_HHmmss}.csv"
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        try
+        {
+            _chartSaveInProgress = true;
+            _saveChartButton.Enabled = false;
+            await ChartCsvExporter.SaveAsync(dialog.FileName, samples, sampleRate);
+            if (!_recorder.IsRecording)
+                _recordStatus.Text = $"Chart saved: {samples.Length:N0} samples";
+            AppendLog($"CHART CSV saved: {dialog.FileName} ({samples.Length} samples at {sampleRate} SPS)");
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"CHART CSV SAVE ERROR: {ex.Message}");
+            MessageBox.Show(ex.Message, "CSV save failed",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            _chartSaveInProgress = false;
+            _saveChartButton.Enabled = _displayedSamples.Length > 0;
         }
     }
 

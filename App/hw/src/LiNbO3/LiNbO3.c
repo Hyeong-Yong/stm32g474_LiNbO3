@@ -13,6 +13,13 @@
 #define LINBO3_WAVEFORM_MIN_MILLIHZ   1000U
 #define LINBO3_WAVEFORM_MAX_MILLIHZ   (LINBO3_WAVEFORM_MAX_HZ * 1000U)
 #define LINBO3_TWO_PI                 6.28318530717958647692F
+#define LINBO3_SWEEP_MAX_CYCLES       100U
+
+#define LINBO3_SWEEP_STATE_IDLE       0U
+#define LINBO3_SWEEP_STATE_CAPTURING  1U
+#define LINBO3_SWEEP_STATE_COMPLETE   2U
+#define LINBO3_SWEEP_STATE_CANCELLED  3U
+#define LINBO3_SWEEP_STATE_ERROR      4U
 
 typedef enum
 {
@@ -58,6 +65,10 @@ static uint8_t waveform_channel;
 static uint32_t waveform_frequency_millihz;
 static int32_t waveform_amplitude_mv;
 static int32_t waveform_offset_mv;
+static bool sweep_capture_active;
+static uint16_t sweep_capture_cycles;
+static uint32_t sweep_target_samples;
+static uint32_t sweep_captured_samples;
 
 static void writeU16(uint8_t *data, uint16_t value)
 {
@@ -79,6 +90,11 @@ static void writeU64(uint8_t *data, uint64_t value)
   {
     data[i] = (uint8_t)(value >> (i * 8U));
   }
+}
+
+static uint16_t readU16(const uint8_t *data)
+{
+  return (uint16_t)data[0] | ((uint16_t)data[1] << 8);
 }
 
 static int32_t readS32(const uint8_t *data)
@@ -153,7 +169,7 @@ static void sendDeviceInfo(void)
 
   payload[0] = LINBO3_PROTOCOL_VERSION;
   payload[1] = 1U;
-  payload[2] = 0U;
+  payload[2] = 1U;
   payload[3] = 0U;
   writeU32(&payload[4], ADC_SAMPLE_RATE_HZ);
   writeU16(&payload[8], ADC_BUF_SIZE);
@@ -230,6 +246,21 @@ static void sendWaveformStatus(uint8_t status)
   (void)sendPacket(LINBO3_INST_WAVEFORM_STATUS, payload, sizeof(payload));
 }
 
+static bool sendSweepStatus(uint8_t status, uint8_t state)
+{
+  uint8_t payload[24];
+  payload[0] = status;
+  payload[1] = state;
+  payload[2] = waveform_channel;
+  payload[3] = (uint8_t)sweep_capture_cycles;
+  writeU32(&payload[4], waveform_frequency_millihz);
+  writeU32(&payload[8], (uint32_t)waveform_amplitude_mv);
+  writeU32(&payload[12], sweep_target_samples);
+  writeU32(&payload[16], sweep_captured_samples);
+  writeU32(&payload[20], dropped_blocks);
+  return sendPacket(LINBO3_INST_SWEEP_STATUS, payload, sizeof(payload));
+}
+
 static bool waveformStart(uint8_t channel, uint32_t frequency_millihz,
                           int32_t amplitude_mv, int32_t offset_mv)
 {
@@ -273,6 +304,87 @@ static void waveformStop(bool apply_offset)
   }
 }
 
+static void sweepCaptureFinish(uint8_t state, uint8_t status, bool send_status)
+{
+  sweep_capture_active = false;
+  waveformStop(true);
+  if (send_status)
+  {
+    (void)sendSweepStatus(status, state);
+  }
+}
+
+static void sweepCaptureCancel(bool send_status)
+{
+  if (sweep_capture_active)
+  {
+    sweepCaptureFinish(LINBO3_SWEEP_STATE_CANCELLED, 0U, send_status);
+  }
+  else if (send_status)
+  {
+    (void)sendSweepStatus(0U, LINBO3_SWEEP_STATE_IDLE);
+  }
+}
+
+static bool sweepCaptureStart(uint8_t channel, uint32_t frequency_millihz,
+                              int32_t amplitude_mv, uint16_t cycles)
+{
+  /* Stop the previous channel before replacing its configuration fields. */
+  sweepCaptureCancel(false);
+  if (channel > 1U || frequency_millihz < LINBO3_WAVEFORM_MIN_MILLIHZ ||
+      frequency_millihz > LINBO3_WAVEFORM_MAX_MILLIHZ || amplitude_mv < 0 ||
+      amplitude_mv > 10000 || cycles == 0U || cycles > LINBO3_SWEEP_MAX_CYCLES)
+  {
+    waveform_channel = channel;
+    waveform_frequency_millihz = frequency_millihz;
+    waveform_amplitude_mv = amplitude_mv;
+    waveform_offset_mv = 0;
+    sweep_capture_cycles = cycles;
+    sweep_target_samples = 0U;
+    sweep_captured_samples = 0U;
+    return false;
+  }
+
+  uint64_t numerator = (uint64_t)ADC_SAMPLE_RATE_HZ * cycles * 1000ULL;
+  uint64_t target_samples = (numerator + frequency_millihz - 1ULL) /
+                            frequency_millihz;
+  if (target_samples == 0ULL || target_samples > UINT32_MAX)
+  {
+    return false;
+  }
+
+  waveform_channel = channel;
+  waveform_frequency_millihz = frequency_millihz;
+  waveform_amplitude_mv = amplitude_mv;
+  waveform_offset_mv = 0;
+  sweep_capture_cycles = cycles;
+  sweep_target_samples = (uint32_t)target_samples;
+  sweep_captured_samples = 0U;
+  streaming = false;
+  acquire_once = false;
+  dropped_blocks = 0U;
+  next_sample_index = 0U;
+
+  if (!waveformStart(channel, frequency_millihz, amplitude_mv, 0))
+  {
+    return false;
+  }
+  if (!adcRestartCapture())
+  {
+    waveformStop(true);
+    return false;
+  }
+
+  last_adc_sequence = adcGetSequenceCount();
+  sweep_capture_active = true;
+  if (!sendSweepStatus(0U, LINBO3_SWEEP_STATE_CAPTURING))
+  {
+    sweepCaptureFinish(LINBO3_SWEEP_STATE_ERROR, 6U, false);
+    return false;
+  }
+  return true;
+}
+
 static bool copyLatestAdc(uint16_t *destination, uint32_t *sequence)
 {
   const volatile uint16_t *source = adcGetBuffer();
@@ -300,10 +412,14 @@ static bool copyLatestAdc(uint16_t *destination, uint32_t *sequence)
   return false;
 }
 
-static bool sendAdcBlock(void)
+static bool sendAdcBlock(uint16_t sample_count)
 {
   uint32_t sequence;
 
+  if (sample_count == 0U || sample_count > ADC_BUF_SIZE)
+  {
+    return false;
+  }
   if (!copyLatestAdc(adc_samples, &sequence))
   {
     return false;
@@ -318,18 +434,19 @@ static bool sendAdcBlock(void)
   writeU32(&adc_payload[0], sequence);
   writeU64(&adc_payload[4], next_sample_index);
   writeU32(&adc_payload[12], ADC_SAMPLE_RATE_HZ);
-  writeU16(&adc_payload[16], ADC_BUF_SIZE);
+  writeU16(&adc_payload[16], sample_count);
   adc_payload[18] = 12U;
   adc_payload[19] = 0U;
   writeU32(&adc_payload[20], dropped_blocks);
-  for (uint32_t i = 0U; i < ADC_BUF_SIZE; i++)
+  for (uint32_t i = 0U; i < sample_count; i++)
   {
     writeU16(&adc_payload[24U + i * 2U], adc_samples[i]);
   }
 
   last_adc_sequence = sequence;
-  next_sample_index += ADC_BUF_SIZE;
-  if (!sendPacket(LINBO3_INST_ADC_DATA, adc_payload, sizeof(adc_payload)))
+  next_sample_index += sample_count;
+  uint16_t payload_length = (uint16_t)(24U + sample_count * 2U);
+  if (!sendPacket(LINBO3_INST_ADC_DATA, adc_payload, payload_length))
   {
     dropped_blocks++;
     return false;
@@ -342,6 +459,7 @@ static void processCommand(uint8_t instruction, const uint8_t *data, uint16_t da
   switch (instruction)
   {
     case LINBO3_INST_ADC_ACQUIRE:
+      if (sweep_capture_active) sweepCaptureCancel(true);
       acquire_once = true;
       last_adc_sequence = adcGetSequenceCount();
       next_sample_index = 0U;
@@ -350,6 +468,7 @@ static void processCommand(uint8_t instruction, const uint8_t *data, uint16_t da
       break;
 
     case LINBO3_INST_STREAM_START:
+      if (sweep_capture_active) sweepCaptureCancel(true);
       streaming = true;
       acquire_once = false;
       last_adc_sequence = adcGetSequenceCount();
@@ -359,6 +478,7 @@ static void processCommand(uint8_t instruction, const uint8_t *data, uint16_t da
       break;
 
     case LINBO3_INST_STREAM_STOP:
+      if (sweep_capture_active) sweepCaptureCancel(true);
       streaming = false;
       acquire_once = false;
       sendAck(instruction, 0U);
@@ -367,6 +487,7 @@ static void processCommand(uint8_t instruction, const uint8_t *data, uint16_t da
     case LINBO3_INST_DAC_SET:
       if (data_length == 5U)
       {
+        if (sweep_capture_active) sweepCaptureCancel(true);
         waveformStop(false);
         int32_t millivolts = readS32(&data[1]);
         bool result = false;
@@ -384,6 +505,7 @@ static void processCommand(uint8_t instruction, const uint8_t *data, uint16_t da
     case LINBO3_INST_WAVEFORM_START:
       if (data_length == 13U)
       {
+        if (sweep_capture_active) sweepCaptureCancel(true);
         bool result = waveformStart(data[0], readU32(&data[1]),
                                     readS32(&data[5]), readS32(&data[9]));
         sendWaveformStatus(result ? 0U : 4U);
@@ -395,8 +517,31 @@ static void processCommand(uint8_t instruction, const uint8_t *data, uint16_t da
       break;
 
     case LINBO3_INST_WAVEFORM_STOP:
+      if (sweep_capture_active) sweepCaptureCancel(true);
       waveformStop(true);
       sendWaveformStatus(0U);
+      break;
+
+    case LINBO3_INST_SWEEP_CAPTURE_START:
+      if (data_length == 11U)
+      {
+        bool result = sweepCaptureStart(data[0], readU32(&data[1]),
+                                        readS32(&data[5]), readU16(&data[9]));
+        if (!result)
+        {
+          sweep_capture_active = false;
+          waveformStop(true);
+          (void)sendSweepStatus(4U, LINBO3_SWEEP_STATE_ERROR);
+        }
+      }
+      else
+      {
+        sendAck(instruction, 1U);
+      }
+      break;
+
+    case LINBO3_INST_SWEEP_CAPTURE_STOP:
+      sweepCaptureCancel(true);
       break;
 
     case LINBO3_INST_DAC_GET:
@@ -504,6 +649,10 @@ bool LiNbO3Init(void)
   connected_previous = false;
   streaming = false;
   acquire_once = false;
+  sweep_capture_active = false;
+  sweep_capture_cycles = 0U;
+  sweep_target_samples = 0U;
+  sweep_captured_samples = 0U;
   last_adc_sequence = 0U;
   next_sample_index = 0U;
   dropped_blocks = 0U;
@@ -524,6 +673,7 @@ void LiNbO3Update(void)
     {
       streaming = false;
       acquire_once = false;
+      sweep_capture_active = false;
       waveformStop(false);
       (void)dac8562WriteVoltageAB(0);
       parserReset();
@@ -540,10 +690,36 @@ void LiNbO3Update(void)
   }
 
   uint32_t current_sequence = adcGetSequenceCount();
-  if ((streaming || acquire_once) && current_sequence != 0U &&
+  if (sweep_capture_active && current_sequence != 0U &&
       current_sequence != last_adc_sequence)
   {
-    (void)sendAdcBlock();
+    if (last_adc_sequence != 0U && current_sequence != last_adc_sequence + 1U)
+    {
+      if (current_sequence > last_adc_sequence)
+      {
+        dropped_blocks += current_sequence - last_adc_sequence - 1U;
+      }
+      sweepCaptureFinish(LINBO3_SWEEP_STATE_ERROR, 5U, true);
+      return;
+    }
+
+    uint32_t remaining = sweep_target_samples - sweep_captured_samples;
+    uint16_t sample_count = (uint16_t)(remaining < ADC_BUF_SIZE ? remaining : ADC_BUF_SIZE);
+    if (!sendAdcBlock(sample_count))
+    {
+      sweepCaptureFinish(LINBO3_SWEEP_STATE_ERROR, 6U, true);
+      return;
+    }
+    sweep_captured_samples += sample_count;
+    if (sweep_captured_samples >= sweep_target_samples)
+    {
+      sweepCaptureFinish(LINBO3_SWEEP_STATE_COMPLETE, 0U, true);
+    }
+  }
+  else if ((streaming || acquire_once) && current_sequence != 0U &&
+      current_sequence != last_adc_sequence)
+  {
+    (void)sendAdcBlock(ADC_BUF_SIZE);
     acquire_once = false;
   }
 }

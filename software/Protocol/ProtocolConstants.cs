@@ -17,11 +17,14 @@ internal static class Instructions
     public const byte DacGet = 0x11;
     public const byte WaveformStart = 0x12;
     public const byte WaveformStop = 0x13;
+    public const byte SweepCaptureStart = 0x14;
+    public const byte SweepCaptureStop = 0x15;
     public const byte DeviceInfo = 0x20;
 
     public const byte AdcData = 0x81;
     public const byte DacStatus = 0x90;
     public const byte WaveformStatus = 0x91;
+    public const byte SweepStatus = 0x92;
     public const byte DeviceInfoReply = 0xA0;
     public const byte Ack = 0xF0;
     public const byte Error = 0xFF;
@@ -35,10 +38,13 @@ internal static class Instructions
         DacGet => "DAC_GET",
         WaveformStart => "WAVEFORM_START",
         WaveformStop => "WAVEFORM_STOP",
+        SweepCaptureStart => "SWEEP_CAPTURE_START",
+        SweepCaptureStop => "SWEEP_CAPTURE_STOP",
         DeviceInfo => "DEVICE_INFO",
         AdcData => "ADC_DATA",
         DacStatus => "DAC_STATUS",
         WaveformStatus => "WAVEFORM_STATUS",
+        SweepStatus => "SWEEP_STATUS",
         DeviceInfoReply => "DEVICE_INFO_REPLY",
         Ack => "ACK",
         Error => "ERROR",

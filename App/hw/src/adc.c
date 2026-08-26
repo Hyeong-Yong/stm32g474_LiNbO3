@@ -98,6 +98,37 @@ bool adcInit(void)
   return true;
 }
 
+bool adcRestartCapture(void)
+{
+  if (!initialized)
+  {
+    return false;
+  }
+
+  if (HAL_TIM_Base_Stop(&htim6) != HAL_OK)
+  {
+    return false;
+  }
+  if (HAL_ADC_Stop_DMA(&hadc1) != HAL_OK)
+  {
+    return false;
+  }
+
+  __HAL_TIM_SET_COUNTER(&htim6, 0U);
+  __HAL_TIM_CLEAR_FLAG(&htim6, TIM_FLAG_UPDATE);
+  if (HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adc_buffer, ADC_BUF_SIZE) != HAL_OK)
+  {
+    return false;
+  }
+  __HAL_DMA_DISABLE_IT(hadc1.DMA_Handle, DMA_IT_HT);
+  if (HAL_TIM_Base_Start(&htim6) != HAL_OK)
+  {
+    (void)HAL_ADC_Stop_DMA(&hadc1);
+    return false;
+  }
+  return true;
+}
+
 bool adcIsInit(void) { return initialized; }
 const volatile uint16_t *adcGetBuffer(void) { return adc_snapshot; }
 uint32_t adcGetBufferLength(void) { return ADC_BUF_SIZE; }
@@ -111,7 +142,7 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *handle)
 {
   if (handle->Instance == ADC1)
   {
-    /* At 50 kSPS the next DMA write is 20 us away, leaving enough time to
+    /* At 10 kSPS the next DMA write is 100 us away, leaving enough time to
        publish a coherent 100-sample snapshot before the buffer wraps. */
     for (uint32_t i = 0U; i < ADC_BUF_SIZE; i++)
     {
