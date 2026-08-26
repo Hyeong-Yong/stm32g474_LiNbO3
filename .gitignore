@@ -1,3 +1,7 @@
 build
 mx.scratch
 !.settings
+**/bin/
+**/obj/
+**/.vs/
+*.user

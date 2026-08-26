@@ -59,7 +59,7 @@ static qbuffer_t q_rx;
 static qbuffer_t q_tx;
 
 static uint8_t q_rx_buf[1024];
-static uint8_t q_tx_buf[1024];
+static uint8_t q_tx_buf[4096];
 
 static bool is_opened = false;
 static bool is_rx_full = false;
@@ -108,7 +108,7 @@ bool cdcIfInit(void)
 {
   is_opened = false;
   qbufferCreate(&q_rx, q_rx_buf, 1024);
-  qbufferCreate(&q_tx, q_tx_buf, 1024);
+  qbufferCreate(&q_tx, q_tx_buf, sizeof(q_tx_buf));
 
   return true;
 }
@@ -237,6 +237,11 @@ uint8_t CDC_SoF_ISR(struct _USBD_HandleTypeDef *pdev)
   //
   uint32_t tx_len;
   tx_len = qbufferAvailable(&q_tx);
+
+  if (tx_len > APP_TX_DATA_SIZE)
+  {
+    tx_len = APP_TX_DATA_SIZE;
+  }
 
   if (tx_len%CDC_DATA_FS_MAX_PACKET_SIZE == 0)
   {

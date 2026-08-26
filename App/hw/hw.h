@@ -16,6 +16,8 @@
 #include "flash.h"
 #include "dac8562.h"
 #include "galvano_uart.h"
+#include "LiNbO3.h"
+#include "LiNbO3_uart.h"
 
 void hwInit(void);
 

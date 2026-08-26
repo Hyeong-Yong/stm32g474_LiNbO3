@@ -36,6 +36,16 @@ static uint16_t voltageToCode(int32_t millivolts)
   return (uint16_t)constrain_s32(code, 0, 65535);
 }
 
+bool dac8562ConvertVoltage(int32_t millivolts, uint16_t *code)
+{
+  if (code == NULL || millivolts < -10000 || millivolts > 10000)
+  {
+    return false;
+  }
+  *code = voltageToCode(millivolts);
+  return true;
+}
+
 #ifdef _USE_HW_CLI
 static void cliDac8562(cli_args_t *args)
 {

@@ -76,6 +76,7 @@ file(GLOB APP_SOURCES CONFIGURE_DEPENDS
     App/hw/*.c
     App/hw/src/*.c
     App/hw/src/galvano/*.c
+    App/hw/src/LiNbO3/*.c
 )
 
 file(GLOB_RECURSE APP_USB_SOURCES CONFIGURE_DEPENDS
@@ -104,6 +105,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     App/hw
     App/hw/include
     App/hw/include/galvano
+    App/hw/include/LiNbO3
     App/hw/src
     App/hw/src/usb
     App/hw/src/usb/usb_cdc
