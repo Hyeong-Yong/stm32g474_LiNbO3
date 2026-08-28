@@ -227,7 +227,9 @@ static bool waveformTimerStart(uint32_t frequency_millihz)
   HAL_NVIC_SetPriority(TIM7_DAC_IRQn, 2U, 0U);
   HAL_NVIC_ClearPendingIRQ(TIM7_DAC_IRQn);
   HAL_NVIC_EnableIRQ(TIM7_DAC_IRQn);
-  waveform_index = 0U;
+  /* waveform_codes[0] is written before the timer starts. Begin the IRQ
+     sequence at point 1 so the first point is not output twice. */
+  waveform_index = 1U;
   waveform_running = true;
   TIM7->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
   return true;
@@ -680,6 +682,15 @@ void LiNbO3Update(void)
     }
     connected_previous = false;
     return;
+  }
+
+  if (!connected_previous)
+  {
+    /* Announce readiness when the host asserts DTR. This also recovers when
+       the PC's first DEVICE_INFO request arrives during CDC port startup. */
+    parserReset();
+    sendDeviceInfo();
+    sendDacStatus(0U);
   }
   connected_previous = true;
 

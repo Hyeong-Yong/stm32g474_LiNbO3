@@ -10,6 +10,7 @@ public partial class MainForm : Form
     private readonly object _sampleLock = new();
     private readonly Queue<double> _plotSamples = new();
     private readonly System.Windows.Forms.Timer _plotTimer = new() { Interval = 100 };
+    private readonly System.Windows.Forms.Timer _handshakeTimer = new() { Interval = 500 };
     private double[] _displayedSamples = [];
     private uint _displayedSampleRate;
     private bool _chartSaveInProgress;
@@ -25,6 +26,7 @@ public partial class MainForm : Form
     private long _lastCrcErrors;
     private long _lastFormatErrors;
     private double _latestVoltage;
+    private double _chartWindowSeconds = 5.0;
 
     private readonly ComboBox _portCombo = new()
     {
@@ -42,6 +44,17 @@ public partial class MainForm : Form
     private readonly Button _startButton = new() { Text = "Start Stream", AutoSize = true, Enabled = false };
     private readonly Button _stopButton = new() { Text = "Stop Stream", AutoSize = true, Enabled = false };
     private readonly Button _saveChartButton = new() { Text = "Save CSV", AutoSize = true, Enabled = false };
+    private readonly Button _clearChartButton = new() { Text = "Clear Chart", AutoSize = true, Enabled = false };
+    private readonly NumericUpDown _chartWindowInput = new()
+    {
+        DecimalPlaces = 1,
+        Increment = 0.5M,
+        Minimum = 0.1M,
+        Maximum = 30M,
+        Value = 5M,
+        Width = 70,
+        TextAlign = HorizontalAlignment.Right
+    };
     private readonly Button _recordButton = new() { Text = "Start CSV", AutoSize = true, Enabled = false };
     private readonly Button _recordStopButton = new() { Text = "Stop CSV", AutoSize = true, Enabled = false };
 
@@ -100,6 +113,7 @@ public partial class MainForm : Form
         BuildUi();
         LoadSavedPort();
         _plotTimer.Tick += (_, _) => RefreshPlotAndStatus();
+        _handshakeTimer.Tick += (_, _) => RequestDeviceHandshake();
         _plotTimer.Start();
         FormClosed += MainForm_FormClosed;
         AppendLog("LiNbO3 software started");
@@ -141,7 +155,9 @@ public partial class MainForm : Form
 
         var acquisition = CreateFlowGroup("ADC Acquisition");
         acquisition.Controls.AddRange([
-            _acquireButton, _startButton, _stopButton, _saveChartButton,
+            _acquireButton, _startButton, _stopButton, _saveChartButton, _clearChartButton,
+            new Label { Text = "Time window [s]", AutoSize = true, Padding = new Padding(12, 7, 0, 0) },
+            _chartWindowInput,
             _recordButton, _recordStopButton, _sweepWindowButton]);
 
         var dac = CreateFlowGroup("DAC8562 DC Output");
@@ -197,6 +213,8 @@ public partial class MainForm : Form
         _startButton.Click += (_, _) => StartStreaming();
         _stopButton.Click += (_, _) => SendCommand(Instructions.StreamStop);
         _saveChartButton.Click += async (_, _) => await SaveChartCsvAsync();
+        _clearChartButton.Click += (_, _) => ClearChart();
+        _chartWindowInput.ValueChanged += (_, _) => ChangeChartWindow();
         _recordButton.Click += (_, _) => StartRecording();
         _recordStopButton.Click += async (_, _) => await StopRecordingSafeAsync();
         _setAButton.Click += (_, _) => SetDac(0, _dacA.Value);
@@ -294,8 +312,8 @@ public partial class MainForm : Form
             _serial.Connect();
             SetConnectionUi(true, false);
             _connectionStatus.Text = $"Connected: {_serial.PortName} | waiting for device";
-            SendCommand(Instructions.DeviceInfo);
-            SendCommand(Instructions.DacGet);
+            RequestDeviceHandshake();
+            _handshakeTimer.Start();
         }
         catch (Exception ex)
         {
@@ -307,6 +325,7 @@ public partial class MainForm : Form
 
     private void Disconnect()
     {
+        _handshakeTimer.Stop();
         try
         {
             if (_serial?.IsOpen == true)
@@ -329,6 +348,17 @@ public partial class MainForm : Form
             _waveStatus.Text = "Stopped";
             DeviceReadyChanged?.Invoke(false);
         }
+    }
+
+    private void RequestDeviceHandshake()
+    {
+        if (_serial?.IsOpen != true || _deviceInfo is not null)
+        {
+            _handshakeTimer.Stop();
+            return;
+        }
+
+        SendCommand(Instructions.DeviceInfo);
     }
 
     private void SetConnectionUi(bool connected, bool deviceReady = false)
@@ -468,11 +498,13 @@ public partial class MainForm : Form
             _sampleRate = info.SampleRate;
             BeginInvoke(() =>
             {
+                _handshakeTimer.Stop();
                 if (info.WaveformMaximumFrequencyHz > 0)
                     _waveFrequency.Maximum = info.WaveformMaximumFrequencyHz;
                 SetConnectionUi(true, true);
                 _connectionStatus.Text = $"{info.Name} | FW {info.FirmwareVersion} | {info.SampleRate:N0} SPS";
                 DeviceReadyChanged?.Invoke(IsSweepReady);
+                SendCommand(Instructions.DacGet);
             });
             AppendLog($"RX DEVICE_INFO: {info.Name}, FW {info.FirmwareVersion}, protocol {info.ProtocolVersion}, " +
                       $"ADC {info.SampleRate} SPS, DAC {info.DacMinimumMillivolts / 1000.0:F1}.." +
@@ -538,7 +570,7 @@ public partial class MainForm : Form
         double scale = 3.3 / ((1u << block.AdcBits) - 1u);
         lock (_sampleLock)
         {
-            int capacity = checked((int)Math.Min(_sampleRate * 5u, 250_000u));
+            int capacity = GetChartCapacity(_sampleRate, _chartWindowSeconds);
             foreach (ushort raw in block.Samples)
             {
                 _latestVoltage = raw * scale;
@@ -551,14 +583,50 @@ public partial class MainForm : Form
         SweepAdcBlockReceived?.Invoke(block);
     }
 
+    private static int GetChartCapacity(uint sampleRate, double windowSeconds)
+    {
+        double requestedSamples = Math.Ceiling(sampleRate * windowSeconds);
+        return (int)Math.Clamp(requestedSamples, 1.0, int.MaxValue);
+    }
+
+    private void ClearChart()
+    {
+        lock (_sampleLock)
+            _plotSamples.Clear();
+
+        _displayedSamples = [];
+        _displayedSampleRate = 0;
+        _plot.Plot.Clear();
+        _plot.Plot.Axes.SetLimitsX(0, _chartWindowSeconds);
+        _plot.Refresh();
+        _saveChartButton.Enabled = false;
+        _clearChartButton.Enabled = false;
+        AppendLog("Chart cleared");
+    }
+
+    private void ChangeChartWindow()
+    {
+        lock (_sampleLock)
+        {
+            _chartWindowSeconds = Decimal.ToDouble(_chartWindowInput.Value);
+            int capacity = GetChartCapacity(_sampleRate, _chartWindowSeconds);
+            while (_plotSamples.Count > capacity)
+                _plotSamples.Dequeue();
+        }
+
+        RefreshPlotAndStatus();
+    }
+
     private void RefreshPlotAndStatus()
     {
         double[] samples;
         uint sampleRate;
+        double windowSeconds;
         lock (_sampleLock)
         {
             samples = _plotSamples.ToArray();
             sampleRate = _sampleRate;
+            windowSeconds = _chartWindowSeconds;
         }
 
         _displayedSamples = samples;
@@ -567,10 +635,12 @@ public partial class MainForm : Form
         if (samples.Length > 0 && sampleRate > 0)
         {
             _plot.Plot.Add.Signal(samples, 1.0 / sampleRate);
-            _plot.Plot.Axes.AutoScale();
+            _plot.Plot.Axes.AutoScaleY();
         }
+        _plot.Plot.Axes.SetLimitsX(0, windowSeconds);
         _plot.Refresh();
         _saveChartButton.Enabled = !_chartSaveInProgress && samples.Length > 0;
+        _clearChartButton.Enabled = samples.Length > 0;
         _dataStatus.Text = $"ADC {_latestVoltage:F4} V | {_sampleRate:N0} SPS | Packets {_parser.ValidPacketCount:N0} | " +
                            $"Host drop {_hostDroppedBlocks:N0} | Device drop {_deviceDroppedBlocks:N0} | CRC {_parser.CrcErrorCount:N0}";
         if (_recorder.IsRecording)

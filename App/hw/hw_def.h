@@ -7,7 +7,7 @@
 #define _USE_HW_ADC
 #define HW_ADC_MAX_CH          1U
 #define ADC_BUF_SIZE           100U
-#define ADC_SAMPLE_RATE_HZ     10000U
+#define ADC_SAMPLE_RATE_HZ     50000U
 
 #
 

@@ -202,8 +202,6 @@ bool cdcIfIsConnected(void)
     ret = false;
   }
 
-  is_opened = ret;
-
   return ret;
 }
 
@@ -276,6 +274,9 @@ static int8_t CDC_Init_FS(void)
 {
   /* USER CODE BEGIN 3 */
   /* Set Application Buffers */
+  qbufferFlush(&q_rx);
+  qbufferFlush(&q_tx);
+  is_rx_full = false;
   USBD_CDC_SetTxBuffer(&hUsbDeviceFS, UserTxBufferFS, 0);
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, UserRxBufferFS);
   is_opened = false;

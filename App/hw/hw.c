@@ -10,13 +10,13 @@ void hwInit(void)
   gpioInit();
   spiInit();
   (void)spiBegin(_DEF_SPI1);
-  
+
   buttonInit();
   cdcInit();
   usbInit();
   usbBegin(USB_CDC_MODE);
   (void)uartOpen(_DEF_UART2, 115200U);
-    
+
   adcInit();
   dac8562Init();
 

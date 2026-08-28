@@ -654,7 +654,7 @@ int32_t cliArgsGetData(uint8_t index)
     return 0;
   }
 
-  ret = (int32_t)strtoul((const char * ) p_cli->cmd_args.argv[index], (char **)NULL, (int) 0);
+  ret = (int32_t)strtol((const char * ) p_cli->cmd_args.argv[index], (char **)NULL, (int) 0);
 
   return ret;
 }

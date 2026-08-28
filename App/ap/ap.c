@@ -3,7 +3,7 @@
 void apInit(void)
 {
   /* Keep the USB CDC port exclusively for the LiNbO3 binary protocol. */
-  (void)cliOpen(_DEF_UART1, 115200U);
+  (void)cliOpen(_DEF_UART2, 115200U);
   cliLogo();
   (void)LiNbO3Init();
 }
@@ -20,7 +20,7 @@ void apMain(void)
       ledToggle(_DEF_LED1);
     }
 
-    LiNbO3Update();
+    //LiNbO3Update();
     cliMain();
   }
 }

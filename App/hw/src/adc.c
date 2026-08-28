@@ -142,7 +142,7 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *handle)
 {
   if (handle->Instance == ADC1)
   {
-    /* At 10 kSPS the next DMA write is 100 us away, leaving enough time to
+    /* At 50 kSPS the next DMA write is 20 us away, leaving enough time to
        publish a coherent 100-sample snapshot before the buffer wraps. */
     for (uint32_t i = 0U; i < ADC_BUF_SIZE; i++)
     {

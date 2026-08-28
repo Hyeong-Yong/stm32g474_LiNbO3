@@ -23,8 +23,10 @@ dotnet build LiNbO3.sln -c Release
 3. Confirm the device name, firmware version, and 10,000 SPS status at the
    bottom of the window.
 4. Use **Acquire Once** or **Start Stream** to receive ADC samples.
-5. Press **Save CSV** to save a snapshot of every sample currently displayed
-   in the chart. The file contains sample index, time, and voltage columns.
+5. Use **Clear Chart** to discard the samples currently displayed. Set
+   **Time window [s]** from 0.1 to 30 seconds to control the visible X-axis
+   duration. Press **Save CSV** to save every sample currently displayed in the
+   chart. The file contains sample index, time, and voltage columns.
 6. Use **Start CSV** before or during acquisition to record every received
    sample. Stop the recording before closing the program when practical.
 7. Enter DAC A/B voltages in volts and use the corresponding apply button.
@@ -38,8 +40,8 @@ dotnet build LiNbO3.sln -c Release
    number of cycles (10 by default), performs a sine fit, and plots applied DAC
    amplitude against measured ADC amplitude. Results can be saved as CSV.
 
-The plot displays the most recent five seconds of ADC voltage at 10 frames per
-second. CSV writing runs on a separate bounded queue so disk delays do not block
+The plot displays the configured recent time window of ADC voltage at 10 frames
+per second. CSV writing runs on a separate bounded queue so disk delays do not block
 USB reception. Queue drops, packet sequence gaps, and CRC errors are displayed
 in the status bar. Connection events, transmitted commands, acknowledgements,
 device errors, DAC status, and waveform status are shown in the communication

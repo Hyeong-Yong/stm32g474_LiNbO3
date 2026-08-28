@@ -35,22 +35,17 @@ bool spiIsBegin(uint8_t channel)
 bool spiTransfer(uint8_t channel, const uint8_t *tx_data, uint8_t *rx_data,
                  uint32_t length, uint32_t timeout)
 {
-  if (!spiIsBegin(channel) || tx_data == NULL || length == 0U || length > UINT16_MAX)
+  if (!spiIsBegin(channel) || tx_data == NULL || rx_data == NULL ||
+      length == 0U || length > UINT16_MAX)
   {
     return false;
   }
 
-  HAL_StatusTypeDef status;
-  if (rx_data == NULL)
-  {
-    status = HAL_SPI_Transmit(spi_table[channel].handle, (uint8_t *)tx_data,
-                              (uint16_t)length, timeout);
-  }
-  else
-  {
-    status = HAL_SPI_TransmitReceive(spi_table[channel].handle, (uint8_t *)tx_data,
-                                     rx_data, (uint16_t)length, timeout);
-  }
+  HAL_StatusTypeDef status = HAL_SPI_TransmitReceive(spi_table[channel].handle,
+                                                      (uint8_t *)tx_data,
+                                                      rx_data,
+                                                      (uint16_t)length,
+                                                      timeout);
   return status == HAL_OK;
 }
 
